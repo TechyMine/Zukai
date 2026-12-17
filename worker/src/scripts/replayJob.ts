@@ -35,33 +35,32 @@ async function replayJob() {
     process.exit(1);
   }
 
-  // Reset status to processing
-  await supabaseAdmin
-    .from('audio_jobs')
-    .update({
-      status: 'processing',
-      failed_stage: null,
-      error_code: null,
-      error_message: null,
-      current_step: `Replaying from ${fromStage}`,
-    })
-    .eq('id', jobId);
+  if (job.status !== 'failed' || !['reading','understanding','writing','recording','final_touches'].includes(fromStage)) {
+    throw new Error('Replay requires a failed job and a valid stage');
+  }
+  const { data: existing } = await supabaseAdmin.from('audio_tracks').select('id')
+    .eq('job_id', jobId).limit(1).throwOnError();
+  if (existing?.length) throw new Error('Track already published');
 
-  // Download original document from storage
-  console.log(`Downloading source document from storage: ${job.documents.storage_path}...`);
-  const { data: fileBlob, error: downloadError } = await supabaseAdmin.storage
-    .from('documents')
-    .download(job.documents.storage_path);
-
-  if (downloadError || !fileBlob) {
-    console.error(`Failed to download document: ${downloadError?.message}`);
-    process.exit(1);
+  let buffer: Buffer = Buffer.alloc(0);
+  if (fromStage === 'reading') {
+    const { data, error } = await supabaseAdmin.storage.from('uploads').download(job.documents.storage_path);
+    if (error || !data) throw error || new Error('Missing original upload');
+    buffer = Buffer.from(await data.arrayBuffer());
+  }
+  if (fromStage === 'final_touches') {
+    const { data } = await supabaseAdmin.from('job_artifacts').select('step')
+      .eq('job_id', jobId).in('step',['writing_output','recording_output']).eq('chunk_index',0).throwOnError();
+    if (data?.length !== 2) throw new Error('Missing writing or recording checkpoint');
+    const { error } = await supabaseAdmin.storage.getBucket('audio');
+    if (error) throw error;
   }
 
-  const arrayBuffer = await fileBlob.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-
-  console.log(`Source document retrieved (${buffer.length} bytes). Launching Durable Orchestrator...`);
+  await supabaseAdmin.from('audio_jobs').update({
+    status: fromStage === 'final_touches' ? 'assembling' : 'extracting',
+    failed_stage: null, error_code: null, error_message: null, finished_at: null,
+    current_step: 'Replaying from ' + fromStage,
+  }).eq('id', jobId).eq('status','failed').select('id').single().throwOnError();
 
   await DurableOrchestrator.executeJob({
     jobId: job.id,

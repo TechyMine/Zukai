@@ -15,7 +15,7 @@ import { logger } from './logger.js';
 import { computeSha256, findReusableTrack, saveArtifact, getArtifact } from './ai/artifactManager.js';
 import { CapacityExhaustedError } from './ai/router.js';
 import { analyzeAudioBuffer } from './audio/peaks.js';
-import { DurableOrchestrator } from './pipelines/orchestrator.js';
+import { DurableOrchestrator, RecordedStageFailure } from './pipelines/orchestrator.js';
 
 let isRunning = false;
 let activeJobCount = 0;
@@ -305,6 +305,7 @@ export async function processJob(job: ClaimedJob): Promise<void> {
 
     logger.info({ jobId: job.job_id, durationSeconds: audioResult.durationSeconds }, 'Job completed successfully');
   } catch (err: unknown) {
+    if (err instanceof RecordedStageFailure) return;
     if (err instanceof CapacityExhaustedError) {
       const actualWaitSeconds = err.earliestWaitSeconds;
 

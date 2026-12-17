@@ -101,7 +101,7 @@ export async function completeJob(params: CompleteJobParams): Promise<unknown> {
     p_bitrate_kbps: params.bitrateKbps,
     p_file_size_bytes: params.fileSizeBytes,
     p_chapters: params.chapters as unknown,
-    p_transcripts: params.transcripts as unknown,
+    p_transcripts: params.transcripts.segments,
     p_input_tokens: params.inputTokens ?? 0,
     p_output_tokens: params.outputTokens ?? 0,
     p_tts_characters: params.ttsCharacters ?? 0,

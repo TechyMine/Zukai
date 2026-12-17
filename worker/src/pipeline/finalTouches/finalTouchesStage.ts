@@ -182,9 +182,9 @@ export class FinalTouchesStage
     const waveformPeaks = await extractWaveformPeaks(masteredMp3Buffer, 200);
 
     // 4. Storage Upload: Save final MP3 in Supabase Storage
-    const storagePath = `audio-tracks/${ctx.jobId}.mp3`;
+    const storagePath = `${ctx.ownerId}/${ctx.jobId}/final.mp3`;
     const { error: uploadError } = await ctx.supabase.storage
-      .from('audio_tracks')
+      .from('audio')
       .upload(storagePath, masteredMp3Buffer, {
         contentType: 'audio/mpeg',
         upsert: true,
@@ -199,7 +199,7 @@ export class FinalTouchesStage
     }
 
     // 5. Database Publication via completeJob RPC
-    await completeJob({
+    const track = await completeJob({
       jobId: ctx.jobId,
       storagePath,
       durationSeconds: finalDurationSec,
@@ -237,7 +237,7 @@ export class FinalTouchesStage
     }
 
     const output: FinalTouchesOutput = {
-      trackId: ctx.jobId,
+      trackId: (track as { id: string }).id,
       storagePath,
       durationSeconds: finalDurationSec,
       fileSizeBytes: masteredMp3Buffer.length,
@@ -252,7 +252,10 @@ export class FinalTouchesStage
     };
 
     // Save final artifact
-    await ctx.saveArtifact('final_touches_output', output);
+    await ctx.saveArtifact('final_touches_output', output).catch(error => {
+      // Publication is committed. Retrying it would duplicate the track and usage.
+      ctx.logger.warn({ error, jobId: ctx.jobId }, 'Could not cache published track metadata');
+    });
 
     const durationMs = Date.now() - startTime;
     await ctx.recordEvent({

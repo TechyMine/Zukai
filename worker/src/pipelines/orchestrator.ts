@@ -22,6 +22,12 @@ export interface OrchestratorRunOptions {
   fromStage?: PipelineStageName;
 }
 
+export class RecordedStageFailure extends Error {
+  constructor(cause: unknown) {
+    super('Stage failure persisted', { cause });
+  }
+}
+
 export class DurableOrchestrator {
   /**
    * Executes the 5-stage sequential pipeline with durable Postgres state.
@@ -284,9 +290,10 @@ export class DurableOrchestrator {
         );
       } catch (failErr) {
         logger.error({ jobId, failErr }, 'Failed to record failed_job in DB');
+        throw err;
       }
 
-      throw err;
+      throw new RecordedStageFailure(err);
     }
   }
 }

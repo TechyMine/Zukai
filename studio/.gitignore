@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+**/build/
+.env
+.cache/
+.cache-build.log
+node_modules/
