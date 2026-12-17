@@ -1,3 +1,5 @@
+import { registerChat } from './chat.js';
+import { governor } from './ai/governor.js';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { config } from './config.js';
@@ -12,6 +14,22 @@ const fastify = Fastify({
 
 await fastify.register(cors, {
   origin: '*',
+});
+
+await fastify.register(async app => { registerChat(app); });
+fastify.get('/api/v1/system/rate-limit-status', async (request, reply) => {
+  const token = request.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) return reply.code(401).send();
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data.user) return reply.code(401).send();
+  if (data.user.app_metadata.role !== 'admin') return reply.code(403).send();
+  const count = async (status: string) => {
+    const { count } = await supabaseAdmin.from('audio_jobs').select('id', {head:true,count:'exact'})
+      .eq('status', status).throwOnError();
+    return count;
+  };
+  const [queueDepth, paused] = await Promise.all([count('queued'), count('waiting_for_capacity')]);
+  return {queueDepth, paused, keys: governor().status()};
 });
 
 // GET /healthz: Liveness check (always returns status and build SHA)

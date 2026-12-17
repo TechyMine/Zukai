@@ -1,3 +1,4 @@
+import { apiKey, retrySeconds } from '../ai/governor.js';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { SYSTEM_PROMPT_ENGLISH, SYSTEM_PROMPT_HINGLISH } from './styleGuidePrompts.js';
@@ -82,7 +83,7 @@ async function callGeminiJson<T>(
 
   // Use the router to acquire and fallback across models
   const { result, modelId, tokensUsed } = await executeWithFallback(task, async (model) => {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${config.GEMINI_API_KEY}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${apiKey()}`;
     let currentPrompt = userPrompt;
     let attempt = 0;
     let totalInputTokens = 0;
@@ -105,6 +106,11 @@ async function callGeminiJson<T>(
 
       if (!res.ok) {
         const errText = await res.text();
+            if (res.status === 429 || res.status === 503) {
+              throw Object.assign(new Error('Gemini HTTP '+res.status+' '+errText.slice(0,500)), {
+                retrySeconds: retrySeconds(res.headers.get('retry-after'),errText)
+              });
+            }
         if (res.status === 429) {
           throw new WorkerError(
             WORKER_ERROR_CODES.AI_UNAVAILABLE,

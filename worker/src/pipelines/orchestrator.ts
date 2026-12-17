@@ -110,13 +110,13 @@ export class DurableOrchestrator {
             .eq('job_id', jobId)
             .eq('step', step)
             .eq('chunk_index', chunkIndex)
-            .single();
+            .maybeSingle().throwOnError();
 
           if (data && data.payload) {
             return data.payload as T;
           }
-        } catch {
-          // No artifact found or error
+        } catch (error) {
+          throw error;
         }
         return null;
       },
@@ -140,9 +140,10 @@ export class DurableOrchestrator {
               meta: meta || {},
             },
             { onConflict: 'job_id,step,chunk_index' }
-          );
+          ).throwOnError();
         } catch (saveErr) {
           logger.warn({ jobId, step, chunkIndex, saveErr }, 'Failed to save job artifact');
+          throw saveErr;
         }
       },
 
@@ -170,6 +171,12 @@ export class DurableOrchestrator {
     ];
 
     let startIdx = 0;
+    if (!fromStage) {
+      const { data } = await supabase.from('job_artifacts').select('step')
+        .eq('job_id',jobId).eq('chunk_index',0).throwOnError();
+      const saved = new Set(data?.map(row => row.step));
+      while (startIdx < 4 && saved.has(stageNames[startIdx] + '_output')) startIdx++;
+    }
     if (fromStage) {
       const foundIdx = stageNames.indexOf(fromStage);
       if (foundIdx !== -1) startIdx = foundIdx;

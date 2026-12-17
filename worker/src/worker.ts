@@ -306,8 +306,7 @@ export async function processJob(job: ClaimedJob): Promise<void> {
     logger.info({ jobId: job.job_id, durationSeconds: audioResult.durationSeconds }, 'Job completed successfully');
   } catch (err: unknown) {
     if (err instanceof CapacityExhaustedError) {
-      // User requirement: auto-resume after 60s (1 min), never freeze for hours
-      const actualWaitSeconds = Math.min(Math.max(err.earliestWaitSeconds, 15), 60);
+      const actualWaitSeconds = err.earliestWaitSeconds;
 
       logger.warn(
         { jobId: job.job_id, waitSeconds: actualWaitSeconds, originalWaitSeconds: err.earliestWaitSeconds, reason: err.waitingReason },
@@ -324,9 +323,9 @@ export async function processJob(job: ClaimedJob): Promise<void> {
           resume_at: resumeAt,
           waiting_until: resumeAt,
           waiting_reason: err.waitingReason || 'rpm',
-          capacity_waits: ((job as any).capacity_waits || 0) + 1,
+
         })
-        .eq('id', job.job_id);
+        .eq('id', job.job_id).in('status', ['extracting','scripting','voicing','assembling']).throwOnError();
 
       return;
     }
@@ -362,13 +361,11 @@ export async function processJob(job: ClaimedJob): Promise<void> {
  * Autonomous Reaper:
  * - Detects jobs with status = 'processing' whose heartbeat is older than 10 minutes and requeues them.
  * - Detects jobs in 'waiting_for_capacity' whose waiting window has elapsed and returns them to 'queued'.
- * - Fails jobs in 'waiting_for_capacity' older than 24 hours with CAPACITY_EXHAUSTED.
  */
 export async function reapStuckJobs(): Promise<void> {
   try {
     const now = Date.now();
     const tenMinutesAgo = new Date(now - 10 * 60 * 1000).toISOString();
-    const twentyFourHoursAgo = new Date(now - 24 * 3600 * 1000).toISOString();
     const nowIso = new Date(now).toISOString();
 
     // 1. Resume waiting_for_capacity jobs whose wait time has passed
@@ -380,13 +377,6 @@ export async function reapStuckJobs(): Promise<void> {
 
     if (readyToResume && readyToResume.length > 0) {
       for (const wJob of readyToResume) {
-        // If waiting for over 24 hours, terminate with CAPACITY_EXHAUSTED
-        if (new Date(wJob.created_at).getTime() < now - 24 * 3600 * 1000) {
-          logger.warn({ jobId: wJob.id }, 'Job waited over 24 hours for capacity, marking failed');
-          await failJob(wJob.id, 'CAPACITY_EXHAUSTED', 'System capacity unavailable for 24 hours.');
-          continue;
-        }
-
         logger.info({ jobId: wJob.id }, 'Capacity wait window elapsed, requeuing job');
         await supabaseAdmin
           .from('audio_jobs')
@@ -397,7 +387,7 @@ export async function reapStuckJobs(): Promise<void> {
             resume_at: null,
             waiting_reason: null,
           })
-          .eq('id', wJob.id);
+          .eq('id', wJob.id).eq('status','waiting_for_capacity').lte('waiting_until', nowIso).throwOnError();
       }
     }
 
@@ -405,24 +395,15 @@ export async function reapStuckJobs(): Promise<void> {
     const { data: stuckJobs } = await supabaseAdmin
       .from('audio_jobs')
       .select('id, attempt_count')
-      .eq('status', 'processing')
-      .lt('heartbeat_at', tenMinutesAgo);
+      .in('status', ['extracting','scripting','voicing','assembling'])
+      .lt('updated_at', tenMinutesAgo).throwOnError();
 
     if (stuckJobs && stuckJobs.length > 0) {
       for (const stuck of stuckJobs) {
-        if (stuck.attempt_count >= 3) {
-          logger.warn({ jobId: stuck.id }, 'Reaper: Failing job that exceeded 3 attempts');
-          await failJob(stuck.id, WORKER_ERROR_CODES.AI_UNAVAILABLE, 'Worker died repeatedly (reaper timeout)');
-        } else {
-          logger.info({ jobId: stuck.id, attempts: stuck.attempt_count }, 'Reaper: Resetting stuck job back to queued');
-          await supabaseAdmin
-            .from('audio_jobs')
-            .update({
-              status: 'queued',
-              current_step: 'Retrying after unexpected worker interruption',
-            })
-            .eq('id', stuck.id);
-        }
+        await supabaseAdmin.from('audio_jobs')
+          .update({status:'queued', current_step:'Recovering saved audio progress'})
+          .eq('id',stuck.id).lt('updated_at', tenMinutesAgo)
+          .in('status',['extracting','scripting','voicing','assembling']).throwOnError();
       }
     }
   } catch (err: any) {
@@ -442,6 +423,7 @@ export async function startWorker(): Promise<void> {
   logger.info({ concurrency: config.WORKER_CONCURRENCY }, 'Worker polling loop started');
 
   // Start autonomous stuck job reaper every 10 seconds (prompt resumption within 1 min)
+  await reapStuckJobs();
   const reaperTimer = setInterval(reapStuckJobs, 10000);
 
   while (!shouldStop) {

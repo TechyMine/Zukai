@@ -278,6 +278,10 @@ export default function DocumentDetailScreen() {
           </View>
         )}
 
+        {process.env.EXPO_PUBLIC_WORKER_URL && doc && (
+          <ShinyButton label="Ask this document" variant="secondary" size="md"
+            onPress={() => router.push({pathname:'/chat',params:{id,title:doc.title || 'Document'}} as any)} />
+        )}
         {/* Action Buttons */}
         <View style={s.actionsRow}>
           <ShinyButton

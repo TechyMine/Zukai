@@ -1,3 +1,4 @@
+import { apiKey, retrySeconds } from '../ai/governor.js';
 /**
  * ZUKAI LIVE AUDIO PROVIDER & VERBATIM GUARD
  * Location: /worker/src/ai/liveAudioProvider.ts
@@ -83,7 +84,7 @@ async function callGeminiLiveWebSocket(
     );
   }
 
-  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${config.GEMINI_API_KEY}`;
+  const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey()}`;
   
   return new Promise((resolve, reject) => {
     let ws: any = null;
@@ -221,7 +222,7 @@ async function callGeminiRestAudio(
   voiceName: string,
   systemPrompt: string
 ): Promise<{ pcmBuffer: Buffer; transcription: string }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${config.GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey()}`;
   const payload = {
     contents: [
       {
@@ -253,6 +254,11 @@ async function callGeminiRestAudio(
 
   if (!res.ok) {
     const errText = await res.text();
+            if (res.status === 429 || res.status === 503) {
+              throw Object.assign(new Error('Gemini HTTP '+res.status+' '+errText.slice(0,500)), {
+                retrySeconds: retrySeconds(res.headers.get('retry-after'),errText)
+              });
+            }
     const classified = classifyGoogleError({ status: res.status, message: errText });
     throw new WorkerError(
       classified.isMisconfigured ? WORKER_ERROR_CODES.BAD_CONFIG : WORKER_ERROR_CODES.AI_UNAVAILABLE,

@@ -1,3 +1,4 @@
+import { apiKey, retrySeconds } from '../../ai/governor.js';
 import { z } from 'zod';
 import type {
   IStage,
@@ -130,7 +131,7 @@ Respond with raw JSON only.`;
         const { result, modelId, tokensUsed } = await executeWithFallback(
           'script',
           async (model) => {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model.id}:generateContent?key=${apiKey()}`;
             const res = await fetch(url, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -145,6 +146,11 @@ Respond with raw JSON only.`;
 
             if (!res.ok) {
               const errText = await res.text();
+            if (res.status === 429 || res.status === 503) {
+              throw Object.assign(new Error('Gemini HTTP '+res.status+' '+errText.slice(0,500)), {
+                retrySeconds: retrySeconds(res.headers.get('retry-after'),errText)
+              });
+            }
               throw new Error(`Gemini generateContent error (${res.status}): ${errText.slice(0, 200)}`);
             }
 
@@ -160,7 +166,7 @@ Respond with raw JSON only.`;
 
             return { result: rawText, tokensUsed: tokens };
           },
-          1400
+          Math.ceil(prompt.length / 3.5) + 4096
         );
 
         let parsedSegments: ScriptSegment[] = [];

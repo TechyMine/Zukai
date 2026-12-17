@@ -1,3 +1,4 @@
+import { apiKey, retrySeconds } from '../ai/governor.js';
 /**
  * ZUKAI TTS SYNTHESIS ENGINE (Phase 7C Multi-Model Routing & Resumability)
  * Generates audio narrations via Gemini Neural TTS with seamless Live Audio fallback,
@@ -118,13 +119,13 @@ export function pcmToWav(
 /**
  * Calls Gemini neural TTS API to generate raw PCM audio for a text passage.
  */
-export async function callGeminiTts(text: string, voiceName: string = 'Puck'): Promise<Buffer> {
+export async function callGeminiTts(text: string, voiceName: string = 'Puck', model = 'gemini-2.5-flash-preview-tts'): Promise<Buffer> {
   if (!config.GEMINI_API_KEY || config.GEMINI_API_KEY.length < 10) {
     throw new WorkerError(WORKER_ERROR_CODES.AI_UNAVAILABLE, 'Gemini API key is not configured in worker environment.', false);
   }
 
-  const model = 'gemini-2.5-flash-preview-tts';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.GEMINI_API_KEY}`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey()}`;
 
   let res: Response;
   try {
@@ -154,6 +155,11 @@ export async function callGeminiTts(text: string, voiceName: string = 'Puck'): P
 
   if (!res.ok) {
     const errText = await res.text();
+            if (res.status === 429 || res.status === 503) {
+              throw Object.assign(new Error('Gemini HTTP '+res.status+' '+errText.slice(0,500)), {
+                retrySeconds: retrySeconds(res.headers.get('retry-after'),errText)
+              });
+            }
     if (res.status === 429) {
       throw new WorkerError(
         WORKER_ERROR_CODES.AI_UNAVAILABLE,
@@ -297,7 +303,7 @@ export async function synthesizeSpeech(
             return { result: liveRes.pcmBuffer, tokensUsed: Math.round(ch.text.length / 4) };
           } else {
             // Direct TTS model
-            const ttsRes = await callGeminiTts(ch.text, geminiVoice);
+            const ttsRes = await callGeminiTts(ch.text, geminiVoice, model.id);
             return { result: ttsRes, tokensUsed: Math.round(ch.text.length / 4) };
           }
         });

@@ -1,3 +1,4 @@
+import { governor, currentKey, retrySeconds } from './governor.js';
 /**
  * ZUKAI QUOTA-AWARE MODEL ROUTER
  * Location: /worker/src/ai/router.ts
@@ -14,7 +15,7 @@ import {
   updateModelLimit,
   getAllModels,
 } from './registry.js';
-import { canAcquire, reserve, release, recordCooldown, getModelStatus } from './quotaTracker.js';
+import { canAcquire, reserve, release, getOrCreateState, getModelStatus } from './quotaTracker.js';
 import { classifyGoogleError, getSecondsUntilPacificMidnight, QuotaKind } from './errorClassifier.js';
 import { logger } from '../logger.js';
 import { WorkerError, WORKER_ERROR_CODES } from '../errors.js';
@@ -36,8 +37,7 @@ export class CapacityExhaustedError extends WorkerError {
     earliestWaitSeconds = 60,
     details?: string
   ) {
-    // User requirement: cap auto-resume wait time to 60s (1 min), never wait hours
-    const cappedWaitSeconds = Math.min(Math.max(earliestWaitSeconds, 15), 60);
+    const cappedWaitSeconds = Math.max(1, earliestWaitSeconds);
 
     super(
       WORKER_ERROR_CODES.AI_UNAVAILABLE,
@@ -172,23 +172,38 @@ export async function executeWithFallback<T>(
   let dominantQuotaReason: 'rpm' | 'tpm' | 'rpd' = 'rpm';
 
   for (const model of models) {
-    const check = canAcquire(model, estimatedTokens);
-    if (!check.allowed) {
+    if (getOrCreateState(model.id).activeRequests >= model.limits.maxConcurrent) continue;
+    const permit = governor().acquire(model.id, model.limits, estimatedTokens);
+    if (!permit.allowed) {
+      if (permit.seconds < earliestQuotaWaitSeconds) {
+        earliestQuotaWaitSeconds = permit.seconds;
+        dominantQuotaReason = permit.reason;
+      }
       continue;
     }
-
+    logger.info({ key_alias: permit.alias, est_tokens: estimatedTokens, action: permit.rotated ? 'ROTATED' : 'ALLOWED' });
     reserve(model.id, estimatedTokens);
     const start = Date.now();
 
     try {
-      const { result, tokensUsed = estimatedTokens } = await operation(model);
-      await release(model.id, tokensUsed, true);
+      const { result, tokensUsed = estimatedTokens } = await currentKey.run(permit.key, operation, model);
+      permit.complete(tokensUsed);
+      await release(model.id, tokensUsed, true, undefined, estimatedTokens);
       logger.info(
         { task, modelId: model.id, latencyMs: Date.now() - start, tokensUsed },
         'Task completed successfully'
       );
       return { result, modelId: model.id, tokensUsed };
     } catch (rawErr: any) {
+      const transient = /429|503|timeout|timed out|fetch failed|rate limit/i.test(String(rawErr));
+      const backoff = Math.max(rawErr?.retrySeconds || 0, retrySeconds(null,String(rawErr)));
+      if (transient) {
+        permit.cool(Date.now()+backoff*1000);
+        if (backoff < earliestQuotaWaitSeconds) {
+          earliestQuotaWaitSeconds = backoff;
+          dominantQuotaReason = 'rpm';
+        }
+      }
       await release(model.id, 0, false, rawErr);
 
       const classified = classifyGoogleError(rawErr);
@@ -220,8 +235,8 @@ export async function executeWithFallback<T>(
           }
         }
 
-        const cooldownSec = classified.retryDelaySeconds || 60;
-        recordCooldown(model.id, cooldownSec, classified.reason);
+        const cooldownSec = Math.max(backoff, classified.retryDelaySeconds || 0);
+        permit.cool(Date.now()+cooldownSec*1000);
 
         if (cooldownSec < earliestQuotaWaitSeconds) {
           earliestQuotaWaitSeconds = cooldownSec;
@@ -246,7 +261,7 @@ export async function executeWithFallback<T>(
   // All models were exhausted or failed
   // Check if failure was due to all models being misconfigured
   const nonMisconfigured = failureLog.filter((f) => f.type !== 'misconfigured');
-  if (nonMisconfigured.length === 0 && failureLog.length > 0) {
+  if (earliestQuotaWaitSeconds === Infinity && nonMisconfigured.length === 0 && failureLog.length > 0) {
     throw new WorkerError(
       WORKER_ERROR_CODES.BAD_CONFIG,
       `All candidate models for task "${task}" are misconfigured: ${failureLog.map((f) => `${f.modelId}: ${f.error}`).join(' | ')}`,

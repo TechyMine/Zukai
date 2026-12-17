@@ -235,7 +235,8 @@ export async function release(
   modelId: string,
   actualTokens: number,
   isSuccess: boolean,
-  error?: unknown
+  error?: unknown,
+  estimatedTokens = 1000
 ): Promise<void> {
   const state = getOrCreateState(modelId);
   const settings = getSettings();
@@ -254,7 +255,7 @@ export async function release(
     state.consecutiveFailures = 0;
     state.lastError = null;
     // Correct token estimate to actual
-    state.tokensThisMinute = Math.max(0, state.tokensThisMinute - 1000 + actualTokens);
+    state.tokensThisMinute = Math.max(0, state.tokensThisMinute - estimatedTokens + actualTokens);
   } else {
     const errMsg = error instanceof Error ? error.message : String(error ?? 'Request failed');
     state.consecutiveFailures += 1;

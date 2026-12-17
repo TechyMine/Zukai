@@ -2,6 +2,8 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 
 dotenv.config();
+const firstKey = process.env.GEMINI_API_KEYS?.split(',').map(k=>k.trim()).find(Boolean);
+if (firstKey) process.env.GEMINI_API_KEY = firstKey;
 
 const envSchema = z.object({
   PORT: z.coerce.number().default(3001),

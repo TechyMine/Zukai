@@ -81,13 +81,13 @@ export class RecordingStage implements IStage<WritingStageOutput, RecordingStage
           };
         } else {
           // Direct Gemini TTS model
-          const pcm = await callGeminiTts(ttsText, geminiVoice);
+          const pcm = await callGeminiTts(ttsText, geminiVoice, model.id);
           return {
             result: { pcm, provider: 'gemini-tts' },
             tokensUsed: Math.round(ttsText.length / 4),
           };
         }
-      });
+      }, Math.ceil(ttsText.length / 3.5) + 1024);
 
       pcmBuffer = result.pcm;
       usedModel = modelId;
