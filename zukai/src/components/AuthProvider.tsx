@@ -92,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Case A: Signed Out
     if (auth.status === 'signedOut') {
       // If user is inside tabs or protected routes, force to sign-in
-      if (inTabsGroup || segments[0] === 'player' || segments[0] === 'document') {
+      if (inTabsGroup || ['player','chat','voice'].includes(segments[0] as string) || segments[0] === 'document') {
         router.replace('/(auth)/sign-in');
       }
       return;

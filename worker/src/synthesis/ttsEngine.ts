@@ -119,7 +119,7 @@ export function pcmToWav(
 /**
  * Calls Gemini neural TTS API to generate raw PCM audio for a text passage.
  */
-export async function callGeminiTts(text: string, voiceName: string = 'Puck', model = 'gemini-2.5-flash-preview-tts'): Promise<Buffer> {
+export async function callGeminiTts(text: string, voiceName: string = 'Puck', model = 'gemini-2.5-flash-preview-tts', signal?:AbortSignal, pace=1): Promise<Buffer> {
   if (!config.GEMINI_API_KEY || config.GEMINI_API_KEY.length < 10) {
     throw new WorkerError(WORKER_ERROR_CODES.AI_UNAVAILABLE, 'Gemini API key is not configured in worker environment.', false);
   }
@@ -132,9 +132,9 @@ export async function callGeminiTts(text: string, voiceName: string = 'Puck', mo
     res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(config.TIMEOUT_VOICING_MS || 45000),
+      signal: AbortSignal.any([AbortSignal.timeout(config.TIMEOUT_VOICING_MS || 45000),...(signal?[signal]:[])]),
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `Read aloud: ${text}` }] }],
+        contents: [{ parts: [{ text: `Read aloud at ${pace}x speed: ${text}` }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: {

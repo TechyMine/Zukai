@@ -1,3 +1,4 @@
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 /**
  * ZUKAI ROOT LAYOUT
  * Loads fonts, initializes providers, keeps splash until ready.
@@ -28,6 +29,7 @@ SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
+    JetBrainsMono_400Regular,
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -65,6 +67,8 @@ export default function RootLayout() {
                   <Stack.Screen name="downloads" />
                   <Stack.Screen name="document/[id]" />
                   <Stack.Screen name="gallery" />
+                  <Stack.Screen name="chat" />
+                  <Stack.Screen name="voice" />
                 </Stack>
               </ErrorBoundary>
             </AuthProvider>

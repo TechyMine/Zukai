@@ -85,6 +85,13 @@ export class ReadingStage implements IStage<Buffer, ReadingStageOutput> {
       ctx.logger.warn({ chunkDbErr }, 'Failed to write document_chunks to DB; proceeding with memory cache');
     }
 
+    const topic=extraction.title || 'this document';
+    const heading=embeddedChunks.find(c=>c.heading_path?.length)?.heading_path.at(-1) || topic;
+    const {error:promptError}=await ctx.supabase.from('documents').update({starter_prompts:[
+      'Summarize '+topic+' in 60 seconds','Explain '+heading+' for a beginner',
+      'Quiz me on '+topic,'Generate a Hinglish podcast'
+    ]}).eq('id',ctx.documentId).eq('owner_id',ctx.ownerId);
+    if(promptError) ctx.logger.warn({code:promptError.code},'Could not save document prompts');
     // 6. Build Reading Report Artifact
     const totalTokens = chunks.reduce((acc, c) => acc + c.token_count, 0);
     const report: ReadingReport = {

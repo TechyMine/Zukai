@@ -25,7 +25,7 @@ export const TaskPrioritiesSchema = z.object({
   outline: z.array(z.string()),
   script: z.array(z.string()),
   voice: z.array(z.string()),
-  embedding: z.array(z.string()).default(['text-embedding-004']),
+  embedding: z.array(z.string()).default(['gemini-embedding-001']),
 });
 
 export const RegistrySettingsSchema = z.object({
@@ -239,7 +239,7 @@ export const DEFAULT_MODELS_CONFIG: RegistryConfig = {
       },
     },
     {
-      id: 'text-embedding-004',
+      id: 'gemini-embedding-001',
       kind: 'embedding',
       enabled: true,
       qualityTier: 'high',
@@ -281,7 +281,7 @@ export const DEFAULT_MODELS_CONFIG: RegistryConfig = {
       'google-cloud-tts',
     ],
     embedding: [
-      'text-embedding-004',
+      'gemini-embedding-001',
     ],
   },
   settings: {

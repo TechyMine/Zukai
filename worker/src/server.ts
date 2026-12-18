@@ -1,3 +1,5 @@
+import websocket from '@fastify/websocket';
+import { registerVoice } from './voice.js';
 import { registerChat } from './chat.js';
 import { governor } from './ai/governor.js';
 import Fastify from 'fastify';
@@ -16,7 +18,8 @@ await fastify.register(cors, {
   origin: '*',
 });
 
-await fastify.register(async app => { registerChat(app); });
+await fastify.register(websocket,{options:{maxPayload:8192}});
+await fastify.register(async app => { registerChat(app); registerVoice(app); });
 fastify.get('/api/v1/system/rate-limit-status', async (request, reply) => {
   const token = request.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) return reply.code(401).send();

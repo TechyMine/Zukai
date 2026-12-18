@@ -107,13 +107,22 @@ internal class AudioJobWorker(private val connect:()->Connection,private val med
                 val script=p.script ?: run {
                     stage("scripting")
                     db.write("update public.generation_chunks set status='scripting',attempts=attempts+1 where id=?",p.id)
-                    media.script(j,p.source).also {
+                    val question=if(j.mode=="podcast_duo" && p.index%2==1)
+                        db.query("select script_text from public.generation_chunks where job_id=? and chunk_index=?",
+                            id,p.index-1){it.getString(1)}.single() else null
+                    media.script(j,p.source,question).also {
                         db.write("update public.generation_chunks set script_text=?,updated_at=now() where id=?",it,p.id)
                     }
                 }
                 stage("synthesizing")
                 db.write("update public.generation_chunks set status='synthesizing' where id=?",p.id)
-                media.synthesize(j,script,file)
+                val speaker=if(j.mode=="podcast_duo" && p.index%2==1) {
+                    val partner=if(j.provider.equals("SARVAM",true)) {
+                        if(j.voice=="priya") "shubh" else "priya"
+                    } else if(j.voice=="Kore") "Puck" else "Kore"
+                    j.copy(voice=partner)
+                } else j
+                media.synthesize(speaker,script,file)
                 db.transaction {
                     db.write("insert into private.studio_audio_parts(chunk_id,mp3) values(?,?)",p.id,file.readBytes())
                     db.write("""update public.generation_chunks set status='completed',
@@ -163,10 +172,15 @@ fun main() = runBlocking {
         val governor=RateLimitGovernor(ApiKeyPoolConfig.load(),redis)
         Media(governor,env).use { media ->
             val worker=AudioJobWorker({ DriverManager.getConnection(url) },media)
-            while(isActive) {
-                try { worker.scan() }
-                catch(e:SQLException) { System.err.println("Queue database error "+e.sqlState) }
-                delay(2000)
+            val chat=if(env["SUPABASE_URL"]!=null) zukai.chat.startChat(env,governor,media) else null
+            try {
+                while(isActive) {
+                    try { worker.scan() }
+                    catch(e:SQLException) { System.err.println("Queue database error "+e.sqlState) }
+                    delay(2000)
+                }
+            } finally {
+                chat?.close()
             }
         }
     } finally { redis?.close() }

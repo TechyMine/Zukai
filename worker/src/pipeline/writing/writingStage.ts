@@ -98,11 +98,11 @@ export class WritingStage
 
         const prompt = `${baseSystemPrompt}
 
-CHAPTER SPECIFICATION:
+${ctx.voiceId?.includes('podcast_duo')?'Write alternating natural questions and answers for two hosts, one speaker per segment, without speaker labels. Use at least two segments.':''}\nCHAPTER SPECIFICATION:
 - Chapter Number: ${chapterNum} of ${totalChapters}
 - Title: "${chapterPlan.title}"
 - Goal: "${chapterPlan.goal}"
-- Target Spoken Length: ~${chapterPlan.estimatedMinutes * 150} words (${chapterPlan.estimatedMinutes} minutes)
+- Target Spoken Length: ~${ctx.voiceId?.includes('quick_summary')?Math.ceil(250/totalChapters):chapterPlan.estimatedMinutes * 150} words
 - Key Ideas to Cover: ${chapterPlan.keyIdeas.join('; ')}
 - Mandatory Preserved Facts: ${JSON.stringify(chapterPlan.mustPreserveFacts)}
 - Document Glossary Terms: ${JSON.stringify(understanding.brief.glossary)}

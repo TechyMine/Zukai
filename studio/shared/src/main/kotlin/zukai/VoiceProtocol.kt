@@ -7,6 +7,10 @@ import kotlinx.serialization.*
 
 @Serializable
 sealed interface VoiceCommand {
+    @Serializable @SerialName("speech_start")
+    data class SpeechStart(val turnId:String):VoiceCommand
+    @Serializable @SerialName("discard_speech")
+    data object DiscardSpeech:VoiceCommand
     @Serializable @SerialName("session_start")
     data class SessionStart(val documentId: String, val sessionId: String, val language: Language, val turnEagerness: Eagerness, val pttEnabled: Boolean) : VoiceCommand
     @Serializable @SerialName("speech_end")
@@ -26,6 +30,12 @@ sealed interface VoiceCommand {
 }
 @Serializable
 sealed interface VoiceEvent {
+    @Serializable @SerialName("error")
+    data class Error(val message:String):VoiceEvent
+    @Serializable @SerialName("note_saved")
+    data class NoteSaved(val messageId:String):VoiceEvent
+    @Serializable @SerialName("session_closed")
+    data object SessionClosed:VoiceEvent
     @Serializable @SerialName("status")
     data class Status(val state: VoiceState, val label: String) : VoiceEvent
     @Serializable @SerialName("stt_partial")

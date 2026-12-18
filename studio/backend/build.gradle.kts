@@ -9,3 +9,9 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 tasks.test { useJUnitPlatform() }
+dependencies {
+    implementation("io.ktor:ktor-server-netty:3.4.1")
+    implementation("io.ktor:ktor-server-websockets:3.4.1")
+    implementation("io.ktor:ktor-client-websockets:3.4.1")
+    testImplementation("io.ktor:ktor-server-test-host:3.4.1")
+}

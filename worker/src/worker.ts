@@ -91,7 +91,7 @@ export async function processJob(job: ClaimedJob): Promise<void> {
       job.voice
     );
 
-    if (reusable) {
+    if (reusable && !job.voice.startsWith('chat:')) {
       logger.info({ jobId: job.job_id, trackId: reusable.trackId }, 'Reusing existing audio track via SHA-256 match');
       const { data: existingTrack } = await supabaseAdmin
         .from('audio_tracks')

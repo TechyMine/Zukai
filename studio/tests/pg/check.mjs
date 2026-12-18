@@ -26,6 +26,7 @@ await db.exec(read(base+'20261218000022_studio.sql'))
 const sql=read('../../migrations/002_rag_chat_voice_queue.sql')
 await db.exec(sql)
 await db.exec(sql)
+const chat=read('../../migrations/003_document_chat.sql')
 await db.exec(`
 insert into auth.users values(auth.uid());
 insert into profiles values(auth.uid());
@@ -36,10 +37,21 @@ insert into generation_jobs(id,document_id,user_id,mode,language,tts_provider,en
 insert into generation_chunks(job_id,chunk_index,source_text) values(auth.uid(),0,'text');
 select public.enqueue_studio_audio('00000000-0000-0000-0000-000000000002',auth.uid(),auth.uid(),'solo_explainer','english','GEMINI');
 select public.enqueue_studio_audio('00000000-0000-0000-0000-000000000002',auth.uid(),auth.uid(),'solo_explainer','english','GEMINI');
+insert into chat_sessions(id,user_id,document_id,title) values(auth.uid(),auth.uid(),auth.uid(),'Book');
+insert into chat_messages(id,session_id,user_id,role,content,created_at) values
+ (auth.uid(),auth.uid(),auth.uid(),'user','question',now()-interval '1 second'),
+ ('00000000-0000-0000-0000-000000000003',auth.uid(),auth.uid(),'assistant','answer',now());
+`)
+await db.exec(chat)
+await db.exec(chat)
+await db.exec(`
 grant usage on schema auth to authenticated;
 grant select on documents to authenticated;
 set role authenticated;
 `)
+const branch=(await db.query('select parent_message_id from chat_messages m join chat_sessions s on s.active_branch_leaf_id=m.id')).rows
+assert.equal(branch.length,1)
+assert.equal(branch[0].parent_message_id,'00000000-0000-0000-0000-000000000001')
 const result=(await db.query(`select (select count(*) from generation_chunks) chunks,
 (select jsonb_array_length(starter_prompts) from documents) prompts,
 (select score from hybrid_search_doc_chunks(auth.uid(),auth.uid(),'energy',array_fill(1::real,array[768])::vector)) score,

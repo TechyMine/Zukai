@@ -33,6 +33,8 @@ export class RecordingStage implements IStage<WritingStageOutput, RecordingStage
     const startTime = Date.now();
     ctx.logger.info({ jobId: ctx.jobId }, 'Starting Stage 4: Recording');
 
+    const pace=ctx.voiceId?.startsWith('chat:')?Number(ctx.voiceId.split(':')[3]):1;
+    const duo=ctx.voiceId?.includes('podcast_duo');
     const geminiVoice = mapToGeminiVoice(ctx.voiceId || 'alloy');
     const audioResults: AudioChunkResult[] = [];
     let totalDurationSeconds = 0;
@@ -72,26 +74,36 @@ export class RecordingStage implements IStage<WritingStageOutput, RecordingStage
       let usedModel = 'unknown';
       let usedProvider = 'unknown';
 
+      const pieces=duo?chapter.segments.map(segment=>segment.text):[ttsText];
+      const buffers:Buffer[]=[];
+      for(const [index,piece] of pieces.entries()){
+      const step='host_'+chunkIndex;
+      const saved=duo?await ctx.getArtifact<{pcm:string;model:string;provider:string}>(step,index):null;
+      if(saved){buffers.push(Buffer.from(saved.pcm,'base64'));usedModel=saved.model;usedProvider=saved.provider;continue}
+      const speaker=index%2?(geminiVoice==='Kore'?'Puck':'Kore'):geminiVoice;
       const { result, modelId } = await executeWithFallback('voice', async (model) => {
         if (model.kind === 'live-audio') {
-          const liveRes = await callGeminiLiveAudio(model.id, ttsText, geminiVoice);
+          const liveRes = await callGeminiLiveAudio(model.id, piece, speaker);
           return {
             result: { pcm: liveRes.pcmBuffer, provider: 'gemini-live' },
-            tokensUsed: Math.round(ttsText.length / 4),
+            tokensUsed: Math.ceil(piece.length/3.5),
           };
         } else {
           // Direct Gemini TTS model
-          const pcm = await callGeminiTts(ttsText, geminiVoice, model.id);
+          const pcm = await callGeminiTts(piece, speaker, model.id,undefined,pace);
           return {
             result: { pcm, provider: 'gemini-tts' },
-            tokensUsed: Math.round(ttsText.length / 4),
+            tokensUsed: Math.ceil(piece.length/3.5),
           };
         }
-      }, Math.ceil(ttsText.length / 3.5) + 1024);
+      }, Math.ceil(piece.length / 3.5) + 1024);
 
-      pcmBuffer = result.pcm;
+      buffers.push(result.pcm);
+      if(duo)await ctx.saveArtifact(step,{pcm:result.pcm.toString('base64'),model:modelId,provider:result.provider},index);
       usedModel = modelId;
       usedProvider = result.provider;
+      }
+      pcmBuffer=Buffer.concat(buffers);
 
       // 4. Acoustic and Verbatim Verification
       const verification = verifyAudioBuffer(pcmBuffer, 24000, ttsText.length);

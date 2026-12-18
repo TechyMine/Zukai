@@ -13,20 +13,21 @@ export interface EmbedderOptions {
 const embeddingCache = new Map<string, number[]>();
 
 /**
- * Calls Google GenAI text-embedding-004 to batch-embed chunk texts.
+ * Calls Google GenAI gemini-embedding-001 to batch-embed chunk texts.
  */
 export async function batchEmbedTexts(
   texts: string[],
   apiKey: string,
   taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' = 'RETRIEVAL_DOCUMENT',
-  dimensionality: number = 768
+  dimensionality: number = 768,
+  signal?: AbortSignal
 ): Promise<Array<number[] | null>> {
   if (texts.length === 0) return [];
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:batchEmbedContents?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents`;
 
   const requests = texts.map((text) => ({
-    model: 'models/text-embedding-004',
+    model: 'models/gemini-embedding-001',
     content: {
       parts: [{ text: text.slice(0, 8000) }], // Stay within token limit
     },
@@ -36,7 +37,8 @@ export async function batchEmbedTexts(
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
     body: JSON.stringify({ requests }),
   });
 
@@ -168,8 +170,8 @@ export async function embedDocumentChunks(
 
         // Record usage in quota tracker
         const batchTokens = batch.reduce((sum, b) => sum + b.chunk.token_count, 0);
-        reserve('text-embedding-004', batchTokens);
-        await release('text-embedding-004', batchTokens, true);
+        reserve('gemini-embedding-001', batchTokens);
+        await release('gemini-embedding-001', batchTokens, true);
       } catch (embErr) {
         logger.warn(
           { batchIndex: i, err: embErr },

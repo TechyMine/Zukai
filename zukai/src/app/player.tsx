@@ -257,7 +257,7 @@ export default function PlayerScreen() {
       <View style={s.header}>
         <Pressable
           style={s.iconBtn}
-          onPress={() => router.back()}
+          onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/library')}
           hitSlop={12}
           accessibilityLabel="Dismiss player"
         >
@@ -267,6 +267,10 @@ export default function PlayerScreen() {
           NOW PLAYING
         </Text>
         <View style={s.headerActions}>
+          {activeTrack && <Pressable accessibilityLabel="Ask about this audio" style={s.headerActionBtn} onPress={()=>{
+            if(isPlaying) void togglePlayPause();
+            router.push({pathname:'/voice',params:{id:activeTrack.document_id,job:activeTrack.job_id,offset:String(positionMs/1000)}} as any);
+          }}><Sparkles size={19} color={C.brandHero}/></Pressable>}
           {/* Sleep Timer */}
           <Pressable
             style={s.headerActionBtn}

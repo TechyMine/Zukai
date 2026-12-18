@@ -1,0 +1,10 @@
+// Shorten generated C++ object paths in deep Windows checkouts.
+allprojects { project ->
+    if (project.name in ['react-native-reanimated', 'app']) {
+        project.pluginManager.withPlugin(project.name == 'app' ? 'com.android.application' : 'com.android.library') {
+            project.androidComponents.finalizeDsl { android ->
+                android.defaultConfig.externalNativeBuild.cmake.arguments.add(project.name == 'app' ? '-DCMAKE_OBJECT_PATH_MAX=250' : '-DCMAKE_OBJECT_PATH_MAX=210')
+            }
+        }
+    }
+}

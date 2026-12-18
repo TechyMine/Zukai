@@ -1,17 +1,28 @@
-# Zukai Studio · Milestone 1
+# Zukai Studio · Milestone 2
 
-This JVM project is independent of the deployed TypeScript worker. It provides the shared Kotlin contracts and a queue consumer. It does not start Android or an HTTP server.
+This project contains the shared wire contracts, Ktor chat service, audio queue consumer and standalone Compose client. It uses the same Supabase users and indexed documents as the TypeScript worker. Voice Talk remains disabled until Milestone 3.
+
+## Document chat setup
+
+1. Apply the database prerequisites below, then apply migrations/003_document_chat.sql. It links existing unbranched history in chronological order. Avoid concurrent legacy chat writes during the migration. The two clients currently maintain different branch semantics.
+2. In addition to the worker configuration, set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (the public sb_publishable_ key). Leave SUPABASE_URL unset for a worker-only process. The backend verifies each bearer token against Supabase Auth. Never put the database login, provider keys or a service-role key in the Android build.
+3. Configure GEMINI_EMBEDDING_MODEL and add its GEMINI/model budget to MODEL_BUDGETS alongside the chat and TTS budgets. The default query model is gemini-embedding-001 with 768 dimensions. Use the same embedding model for indexing and search. Re-index older passages if the original embedding model differs. CHAT_CONTEXT_TOKENS defaults to 24000. The prompt builder uses UTF-8 bytes as a conservative upper bound for text.
+4. Run the backend and put PORT (default 8080) behind HTTPS with SSE buffering disabled. Keep the stream and explicit stop request on the same instance. Supabase Realtime and a ten-second refresh keep audio cards current.
+5. Launch the debug app, enter your trusted HTTPS server origin and sign in with a Supabase email/password account. A fixed origin can instead be supplied with -PstudioUrl=https://your-server.example. Choose a previously uploaded document with indexed passages. Page links use a short-lived signed URL for the private uploads bucket and depend on the receiving PDF viewer supporting page fragments.
+
+The chat endpoints under /api/v1 cover documents, documents/{id}/chat, documents/{id}/source, chat/stream, chat/stop/{userMessageId}, chat/sessions/{sessionId}, chat/messages/{messageId}/tts, audio-jobs and audio-jobs/{id}. Audio launches use a client UUID for idempotency. The podcast alternates checkpointed host questions and answers. The brief targets two minutes with a word budget and samples passages for large documents. Actual duration depends on pacing and voice.
 
 ## Local verification
 
-Use JDK 17 and FFmpeg with libmp3lame on PATH. From studio on Windows run
+Use JDK 17, Android SDK 36, and FFmpeg with libmp3lame on PATH. Set ANDROID_HOME or put sdk.dir in local.properties. From studio on Windows run
 
-    .\gradlew.bat clean test :backend:installDist
+    .\gradlew.bat :backend:test :backend:installDist :app:testDebugUnitTest :app:assembleDebug
+    .\gradlew.bat :app:connectedDebugAndroidTest
     cd tests\pg
     npm ci
     node check.mjs
 
-The PostgreSQL smoke test runs entirely in PGlite with synthetic auth roles and a small base schema, the relevant portions of migrations 021 and 022, and two successive applications of 002.
+The Android instrumentation tests need an emulator. The PostgreSQL smoke test runs entirely in PGlite with synthetic auth roles and a small base schema, the relevant portions of migrations 021 and 022, and two successive applications of 002 and 003.
 
 ## Database
 
